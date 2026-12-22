@@ -3,7 +3,7 @@
 For each match handed out by ss_claim:
   1. download its raw files from the private bucket ss-raw (report.json, bundle.txt or bundle.txt.gz, lineup.json if there);
   2. rate it with sokkerscore/live/rate_match_v9;
-  3. check that bundle and report are the same match (same score; after a shootout the report carries the shootout score);
+  3. check that bundle and report are the same match (same score; after a shootout the report's score is the match score plus the shootout, 1:1 and 3:4 = 4:5);
   4. write matches/<id>.json to the public bucket ss-results;
   5. store the match with ss_store_result (match row, player rows, comparison-group totals, in one transaction).
 A match that cannot be rated is reported with ss_fail and its error. A network failure (download, upload, database call) sends it back
@@ -82,8 +82,9 @@ def rate_one(mid, R, RP):
         with open(path, 'wb') as f: f.write(b)
         m = R.rate(path, report, lineup=lineup)
     rs = [report['home']['score'], report['away']['score']]
-    if m['score'] != rs and m.get('shootout') != rs:
-        raise ValueError(f'the bundle ends {m["score"]}, the report says {rs}: not the same match')
+    so = m.get('shootout')
+    if rs != list(m['score']) and not (so and rs == [m['score'][0] + so[0], m['score'][1] + so[1]]):
+        raise ValueError(f'the bundle ends {m["score"]}{f", shootout {list(so)}" if so else ""}, the report says {rs}: not the same match')
     put_result(f'matches/{mid}.json', json.dumps(m, ensure_ascii=False, separators=(',', ':')).encode('utf-8'))
     meta, players = RP.payload(m, report)
     rpc('ss_store_result', dict(p_match_id=mid, p_pipeline=m['pipeline'], p_meta=meta, p_players=players))
